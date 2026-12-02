@@ -20,7 +20,12 @@ import java.util.Locale
  * are a known cause of ERROR_SERVER_DISCONNECTED (code 11) from the
  * recognition service. It is only destroyed when the screen goes away
  * (see destroy(), called from ReciteViewModel.onCleared) or when the
- * service itself reports a disconnect.
+ * service itself reports a disconnect or a busy engine.
+ *
+ * A second tap while a session is still running is ignored: Android
+ * requires waiting for onResults/onError before startListening again,
+ * and starting while busy is exactly what produces
+ * ERROR_RECOGNIZER_BUSY (code 8).
  */
 class RecitationListener(
     private val context: Context,
@@ -29,9 +34,11 @@ class RecitationListener(
     private val onError: (String) -> Unit
 ) {
     private var recognizer: SpeechRecognizer? = null
+    private var listening = false
     val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
 
     fun start() {
+        if (listening) return
         if (recognizer == null) {
             val sr = SpeechRecognizer.createSpeechRecognizer(context)
             recognizer = sr
@@ -47,19 +54,19 @@ class RecitationListener(
                         ?.firstOrNull()?.let(onPartial)
                 }
                 override fun onResults(results: Bundle?) {
+                    listening = false
                     results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.let(onFinal)
                 }
                 override fun onError(error: Int) {
-                    // A disconnected service leaves a dead recognizer behind;
-                    // drop it so the next attempt creates a fresh one.
-                    if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED) destroy()
+                    listening = false
+                    // A busy or disconnected service leaves a dead recognizer
+                    // behind; drop it so the next attempt creates a fresh one.
+                    if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) destroy()
                     onError(errorMessage(error))
                 }
             })
-        } else {
-            // End any in-flight session before starting a new one.
-            try { recognizer?.cancel() } catch (_: Exception) {}
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -67,17 +74,26 @@ class RecitationListener(
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
-        recognizer?.startListening(intent)
+        try {
+            listening = true
+            recognizer?.startListening(intent)
+        } catch (_: Exception) {
+            listening = false
+            destroy()
+            onError("تعذّر بدء الاستماع — حاول مجدداً.")
+        }
     }
 
     /** Stop listening but keep the recognizer alive for the next attempt. */
     fun stop() {
+        listening = false
         try { recognizer?.stopListening() } catch (_: Exception) {}
         try { recognizer?.cancel() } catch (_: Exception) {}
     }
 
     /** Release the recognizer for good (screen/ViewModel going away). */
     fun destroy() {
+        listening = false
         try { recognizer?.cancel() } catch (_: Exception) {}
         try { recognizer?.destroy() } catch (_: Exception) {}
         recognizer = null
