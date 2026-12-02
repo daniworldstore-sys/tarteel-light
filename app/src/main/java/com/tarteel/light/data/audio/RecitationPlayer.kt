@@ -53,7 +53,7 @@ class RecitationPlayer(
                 setDataSource(queue[index])
                 setOnPreparedListener { p ->
                     try { p.playbackParams = p.playbackParams.setSpeed(speed) } catch (_: Exception) {}
-                    p.start(); isPlaying = true
+                    p.start(); this@RecitationPlayer.isPlaying = true
                 }
                 setOnCompletionListener { index++; playCurrent() }
                 setOnErrorListener { _, _, _ ->
