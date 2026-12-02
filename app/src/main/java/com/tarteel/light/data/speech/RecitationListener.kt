@@ -14,6 +14,13 @@ import java.util.Locale
  * the system's recogniser, and only the resulting text is compared locally.
  * Callers must hold RECORD_AUDIO and must stop any playback first
  * (see ReciteViewModel — listening and playback never run together).
+ *
+ * The recognizer instance is REUSED across attempts instead of being
+ * destroyed and recreated on every start: quick destroy/create cycles
+ * are a known cause of ERROR_SERVER_DISCONNECTED (code 11) from the
+ * recognition service. It is only destroyed when the screen goes away
+ * (see destroy(), called from ReciteViewModel.onCleared) or when the
+ * service itself reports a disconnect.
  */
 class RecitationListener(
     private val context: Context,
@@ -25,40 +32,75 @@ class RecitationListener(
     val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
 
     fun start() {
-        stop()
-        val sr = SpeechRecognizer.createSpeechRecognizer(context)
-        recognizer = sr
-        sr.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-            override fun onPartialResults(results: Bundle?) {
-                results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()?.let(onPartial)
-            }
-            override fun onResults(results: Bundle?) {
-                results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()?.let(onFinal)
-            }
-            override fun onError(error: Int) {
-                onError("تعذّر الاستماع (رمز $error). تأكد من الميكروفون وحاول مجدداً.")
-            }
-        })
+        if (recognizer == null) {
+            val sr = SpeechRecognizer.createSpeechRecognizer(context)
+            recognizer = sr
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+                override fun onPartialResults(results: Bundle?) {
+                    results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.let(onPartial)
+                }
+                override fun onResults(results: Bundle?) {
+                    results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.let(onFinal)
+                }
+                override fun onError(error: Int) {
+                    // A disconnected service leaves a dead recognizer behind;
+                    // drop it so the next attempt creates a fresh one.
+                    if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED) destroy()
+                    onError(errorMessage(error))
+                }
+            })
+        } else {
+            // End any in-flight session before starting a new one.
+            try { recognizer?.cancel() } catch (_: Exception) {}
+        }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
-        sr.startListening(intent)
+        recognizer?.startListening(intent)
     }
 
+    /** Stop listening but keep the recognizer alive for the next attempt. */
     fun stop() {
         try { recognizer?.stopListening() } catch (_: Exception) {}
+        try { recognizer?.cancel() } catch (_: Exception) {}
+    }
+
+    /** Release the recognizer for good (screen/ViewModel going away). */
+    fun destroy() {
+        try { recognizer?.cancel() } catch (_: Exception) {}
         try { recognizer?.destroy() } catch (_: Exception) {}
         recognizer = null
+    }
+
+    /** Plain-Arabic explanation of a SpeechRecognizer error code. */
+    private fun errorMessage(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_NETWORK,
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+        SpeechRecognizer.ERROR_SERVER,
+        SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
+            "انقطع الاتصال بخدمة التعرّف على الكلام — تأكد من الإنترنت وحاول مجدداً."
+        SpeechRecognizer.ERROR_NO_MATCH ->
+            "لم أسمع كلاماً واضحاً — حاول مجدداً بصوت أوضح."
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+            "انتهت مهلة الاستماع قبل أن تتكلم — اضغط الزر وحاول مجدداً."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+            "لا يوجد إذن للميكروفون — فعّله من إعدادات التطبيق."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+            "محرك الاستماع مشغول — انتظر لحظة وحاول مجدداً."
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+            "اللغة العربية غير متاحة في محرك التعرف على الكلام على هذا الجهاز."
+        else -> "تعذّر الاستماع (رمز $error). تأكد من الميكروفون وحاول مجدداً."
     }
 }

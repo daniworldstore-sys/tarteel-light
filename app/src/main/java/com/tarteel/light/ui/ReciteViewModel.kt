@@ -128,7 +128,7 @@ class ReciteViewModel(
     fun setCurrentAyah(surah: Int, ayah: Int) { pendingCheck = surah to ayah }
 
     override fun onCleared() {
-        listener.stop()
+        listener.destroy()
         player.stop()
         super.onCleared()
     }
