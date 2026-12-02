@@ -41,7 +41,11 @@ class QuranRepository(private val context: Context) {
             ayahCache[surahNumber]?.let { return it }
             if (ayahCache.size > 8) ayahCache.remove(ayahCache.keys.first())
         }
-        val json = context.assets.open("quran/surah_%03d.json".format(surahNumber))
+        // NOTE: do NOT use "%03d".format(...) here — on an Arabic-locale phone it
+        // formats digits as Arabic-Indic (٠٠١) and the asset file is not found,
+        // which crashed the app on every surah tap. padStart is locale-safe.
+        val fileName = "quran/surah_" + surahNumber.toString().padStart(3, '0') + ".json"
+        val json = context.assets.open(fileName)
             .bufferedReader(Charsets.UTF_8).use { it.readText() }
         val arr = JSONObject(json).getJSONArray("ayahs")
         val list = List(arr.length()) { i -> Ayah(surahNumber, i + 1, arr.getString(i)) }
