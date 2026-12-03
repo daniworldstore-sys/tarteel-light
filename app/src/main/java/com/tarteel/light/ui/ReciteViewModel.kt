@@ -11,11 +11,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class ReciteViewModel(
-    application: Application, repo: QuranRepository, surah: Int, fromAyah: Int
+    application: Application, repo: QuranRepository, surah: Int, fromAyah: Int, fromWord: Int = 0
 ) : AndroidViewModel(application) {
     val verses = repo.ayahs(surah)
     private val text = verses.associate { it.number to it.text }
-    private var engine = LiveRecitation(text, fromAyah)
+    private var engine = LiveRecitation(text, fromAyah, fromWord)
     val words = engine.words
     private val _frame = MutableStateFlow(engine.update("", true))
     val frame = _frame.asStateFlow()
@@ -63,10 +63,10 @@ class ReciteViewModel(
     }
     override fun onCleared() { cancel(); super.onCleared() }
 
-    class Factory(val app: Application, val repo: QuranRepository, val surah: Int, val ayah: Int) :
+    class Factory(val app: Application, val repo: QuranRepository, val surah: Int, val ayah: Int, val word: Int = 0) :
         ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            ReciteViewModel(app, repo, surah, ayah) as T
+            ReciteViewModel(app, repo, surah, ayah, word) as T
     }
 }

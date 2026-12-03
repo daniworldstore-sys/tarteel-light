@@ -48,10 +48,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.tarteel.light.data.speech.LiveRecitation
 import com.tarteel.light.data.speech.ReciteFrame
 import com.tarteel.light.ui.ReciteViewModel
+import kotlinx.coroutines.delay
 
 @Composable
 fun ReciteScreen(
-    name: String, surahNumber: Int, startAyah: Int, vm: ReciteViewModel,
+    name: String, surahNumber: Int, startAyah: Int, vm: ReciteViewModel, autoResume: Boolean,
     onBack: () -> Unit, onPosition: (Int) -> Unit
 ) {
     val context = LocalContext.current
@@ -77,6 +78,16 @@ fun ReciteScreen(
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); vm.cancel() }
+    }
+    var resumedSearch by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(autoResume) {
+        if (autoResume && !resumedSearch) {
+            resumedSearch = true
+            delay(300) // release the search recognizer before opening a new microphone segment
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            ) vm.start()
+        }
     }
     LaunchedEffect(frame.ayah) {
         onPosition(frame.ayah)

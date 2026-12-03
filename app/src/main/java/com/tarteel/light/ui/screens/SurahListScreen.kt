@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -23,7 +24,10 @@ import com.tarteel.light.data.QuranRepository
 import com.tarteel.light.ui.MainViewModel
 
 @Composable
-fun SurahListScreen(repo: QuranRepository, vm: MainViewModel, onOpenSurah: (Int, Int) -> Unit) {
+fun SurahListScreen(
+    repo: QuranRepository, vm: MainViewModel, onOpenSurah: (Int, Int) -> Unit,
+    voiceActive: Boolean, voiceMessage: String?, onVoice: () -> Unit
+) {
     var query by remember { mutableStateOf("") }
     val settings by vm.settings.collectAsState()
     val all = repo.allSurahs()
@@ -46,6 +50,10 @@ fun SurahListScreen(repo: QuranRepository, vm: MainViewModel, onOpenSurah: (Int,
                     }
                 }
             }
+            Button(onClick = onVoice, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                Text(if (voiceActive) "إيقاف البحث بالصوت" else "اقرأ من أي مكان")
+            }
+            voiceMessage?.let { Text(it, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 label = { Text("ابحث باسم السورة أو رقمها…") },
