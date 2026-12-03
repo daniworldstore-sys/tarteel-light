@@ -60,6 +60,7 @@ fun ReciteScreen(
     val frame by vm.frame.collectAsState()
     val listening by vm.listening.collectAsState()
     val finishing by vm.finishing.collectAsState()
+    val micReady by vm.micReady.collectAsState()
     val error by vm.error.collectAsState()
     var hidden by rememberSaveable(surahNumber, startAyah) { mutableStateOf(false) }
     val indices = remember(vm) { vm.words.indices.groupBy { vm.words[it].ayah } }
@@ -114,7 +115,8 @@ fun ReciteScreen(
         Text(
             when {
                 finishing -> "في انتظار آخر الكلمات…"
-                listening -> "الميكروفون يعمل • الآية ${frame.ayah}"
+                listening && micReady -> "الميكروفون يعمل • الآية ${frame.ayah}"
+                listening -> "بجهّز الميكروفون…"
                 frame.complete -> "وصلت إلى نهاية السورة"
                 else -> "جاهز للتسميع • الآية ${frame.ayah}"
             }

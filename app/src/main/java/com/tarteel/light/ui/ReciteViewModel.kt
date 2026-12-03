@@ -23,6 +23,8 @@ class ReciteViewModel(
     val listening = _listening.asStateFlow()
     private val _finishing = MutableStateFlow(false)
     val finishing = _finishing.asStateFlow()
+    private val _micReady = MutableStateFlow(false)
+    val micReady = _micReady.asStateFlow()
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
@@ -36,10 +38,13 @@ class ReciteViewModel(
         },
         onStopped = {
             _frame.value = engine.update("", false)
+            _micReady.value = false
             _listening.value = false
             _finishing.value = false
         },
-        onError = { _error.value = it }
+        onError = { _error.value = it },
+        onReady = { _micReady.value = true },
+        onRetry = { _micReady.value = false }
     )
 
     fun start() {

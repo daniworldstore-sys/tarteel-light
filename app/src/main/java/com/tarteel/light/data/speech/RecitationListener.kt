@@ -3,6 +3,8 @@ package com.tarteel.light.data.speech
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
@@ -15,7 +17,9 @@ class RecitationListener(
     private val onPartial: (String) -> Unit,
     private val onFinal: (String) -> Boolean,
     private val onStopped: () -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val onReady: () -> Unit = {},
+    private val onRetry: () -> Unit = {}
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var service: SpeechRecognizer? = null
@@ -24,6 +28,8 @@ class RecitationListener(
     private var stopping = false
     private var inFlight = false
     private var emptySegments = 0
+    private var onDevice = false
+    private val recovery = MicRecovery()
     private val resume = Runnable { beginSegment() }
     private val stopTimeout = Runnable { end() }
     private val segmentTimeout = Runnable {
@@ -32,53 +38,67 @@ class RecitationListener(
 
     fun start(): Boolean {
         if (active) return false
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+        val default = defaultAvailable()
+        val local = localAvailable()
+        if (!default && !local) {
             onError("خدمة التعرّف على الكلام غير متاحة على هذا الجهاز.")
             return false
         }
         active = true
+        onDevice = !default && local
+        recovery.reset()
         emptySegments = 0
+        val wait = (lastReleaseAt + 350 - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+        if (wait == 0L) beginSegment() else handler.postDelayed(resume, wait)
+        return active
+    }
+
+    private fun defaultAvailable(): Boolean =
+        runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)
+
+    private fun localAvailable(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+
+    private fun bind() {
         val id = ++generation
-        return try {
-            service = SpeechRecognizer.createSpeechRecognizer(context)
-            service?.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-                override fun onPartialResults(results: Bundle?) {
-                    if (generation == id && active && inFlight && !stopping) {
-                        best(results)?.let(onPartial)
-                    }
+        service = if (onDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else SpeechRecognizer.createSpeechRecognizer(context)
+        service?.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (generation == id && active && inFlight && !stopping) onReady()
+            }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onPartialResults(results: Bundle?) {
+                if (generation == id && active && inFlight && !stopping) {
+                    best(results)?.let(onPartial)
                 }
-                override fun onResults(results: Bundle?) {
-                    if (generation != id || !active || !inFlight) return
-                    finishSegment()
-                    val text = best(results).orEmpty()
-                    val complete = onFinal(text)
-                    if (stopping || complete) end() else if (text.isBlank()) retryEmpty() else {
-                        emptySegments = 0
-                        handler.postDelayed(resume, 100)
-                    }
+            }
+            override fun onResults(results: Bundle?) {
+                if (generation != id || !active || !inFlight) return
+                finishSegment()
+                val text = best(results).orEmpty()
+                if (text.isNotBlank()) recovery.reset()
+                val complete = onFinal(text)
+                if (stopping || complete) end() else if (text.isBlank()) retryEmpty() else {
+                    emptySegments = 0
+                    handler.postDelayed(resume, 100)
                 }
-                override fun onError(error: Int) {
-                    if (generation != id || !active || !inFlight) return
-                    finishSegment()
-                    onPartial("")
-                    if (stopping) end()
-                    else if (error == SpeechRecognizer.ERROR_NO_MATCH ||
-                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) retryEmpty()
-                    else fail(errorMessage(error))
-                }
-            })
-            beginSegment()
-            active
-        } catch (_: Exception) {
-            fail("تعذّر تشغيل الميكروفون. تأكد من إذن الميكروفون وخدمة التعرّف.")
-            false
-        }
+            }
+            override fun onError(error: Int) {
+                if (generation != id || !active || !inFlight) return
+                finishSegment()
+                onPartial("")
+                if (stopping) end()
+                else if (error == SpeechRecognizer.ERROR_NO_MATCH ||
+                    error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) retryEmpty()
+                else recover(fault(error), errorMessage(error))
+            }
+        })
     }
 
     private fun beginSegment() {
@@ -90,12 +110,15 @@ class RecitationListener(
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
         try {
+            if (service == null) bind()
             val recognizer = checkNotNull(service)
             inFlight = true
             handler.postDelayed(segmentTimeout, 45_000)
             recognizer.startListening(intent)
+        } catch (_: SecurityException) {
+            fail("اسمح باستخدام الميكروفون من إعدادات التطبيق.")
         } catch (_: Exception) {
-            fail("تعذّر بدء الاستماع. تحقق من إذن الميكروفون وحاول مجددًا.")
+            recover(MicFault.CLIENT, "تعذّر بدء الاتصال بخدمة التعرّف على الكلام.")
         }
     }
 
@@ -128,17 +151,51 @@ class RecitationListener(
     fun cancel() { if (active || service != null) end() }
 
     private fun end() {
-        generation++
         active = false
         stopping = false
         finishSegment()
         handler.removeCallbacks(resume)
         handler.removeCallbacks(stopTimeout)
+        closeService(cancel = true)
+        onStopped()
+    }
+
+    private fun closeService(cancel: Boolean) {
+        generation++ // ignore callbacks from the previous Android service
         val old = service
         service = null
-        runCatching { old?.cancel() }
-        runCatching { old?.destroy() }
-        onStopped()
+        if (old != null) {
+            if (cancel) runCatching { old.cancel() }
+            runCatching { old.destroy() }
+            lastReleaseAt = SystemClock.elapsedRealtime()
+        }
+    }
+
+    private fun recover(fault: MicFault, message: String) {
+        if (!active || stopping) { end(); return }
+        val next = recovery.plan(fault, onDevice, localAvailable(), defaultAvailable())
+        if (next == null) { fail(message); return }
+        finishSegment()
+        closeService(cancel = false) // error callback already ended this segment
+        onDevice = next.onDevice
+        handler.removeCallbacks(resume)
+        onRetry()
+        handler.postDelayed(resume, next.waitMs)
+    }
+
+    private fun fault(code: Int): MicFault = when (code) {
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> MicFault.BUSY
+        SpeechRecognizer.ERROR_CLIENT -> MicFault.CLIENT
+        SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> MicFault.DISCONNECTED
+        SpeechRecognizer.ERROR_AUDIO -> MicFault.AUDIO
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> MicFault.LANGUAGE
+        else -> MicFault.OTHER
+    }
+
+    private companion object {
+        // All listeners run on the main thread. Allow time for Android to
+        // release one provider when navigating between search and recitation.
+        var lastReleaseAt = -1000L
     }
 
     private fun fail(message: String) {
@@ -151,7 +208,7 @@ class RecitationListener(
 
     private fun errorMessage(error: Int): String = when (error) {
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "اسمح باستخدام الميكروفون من إعدادات التطبيق."
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "خدمة الميكروفون مشغولة. أغلق أي تسجيل آخر ثم أعد المحاولة."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "خدمة التعرّف فضلت مشغولة بعد المحاولات (رمز 8)."
         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "العربية غير متاحة في خدمة التعرّف على هذا الجهاز."
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,

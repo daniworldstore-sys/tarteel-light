@@ -50,7 +50,9 @@ class VoiceSearchViewModel(application: Application, private val repo: QuranRepo
             }
         },
         onStopped = { _active.value = false },
-        onError = { _message.value = it; _active.value = false }
+        onError = { _message.value = it; _active.value = false },
+        onReady = { _message.value = "الميكروفون جاهز. اقرأ من أي مكان." },
+        onRetry = { _message.value = "بنعيد الاتصال بخدمة التعرّف…" }
     )
 
     private fun locate(text: String, min: Int): VoiceMatch? {
@@ -83,7 +85,7 @@ class VoiceSearchViewModel(application: Application, private val repo: QuranRepo
                 _active.value = false
                 return@launch
             }
-            _message.value = "اقرأ من أي موضع في المصحف."
+            _message.value = "بجهّز الميكروفون…"
             _active.value = listener.start()
         }
     }

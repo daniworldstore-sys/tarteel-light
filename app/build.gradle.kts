@@ -28,9 +28,9 @@ android {
             )
         }
         debug {
-            applicationIdSuffix = ".recitelive"
-            versionNameSuffix = "-recite-live"
-            resValue("string", "live_debug_label", "ترتيل خفيف - تسميع تجريبي")
+            applicationIdSuffix = ".recitemic"
+            versionNameSuffix = "-recite-mic"
+            resValue("string", "live_debug_label", "ترتيل خفيف - اختبار الميكروفون")
             manifestPlaceholders["appDisplayName"] = "@string/live_debug_label"
             isMinifyEnabled = false
         }
