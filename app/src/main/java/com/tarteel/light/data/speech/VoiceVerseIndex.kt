@@ -8,8 +8,8 @@ class VoiceVerseIndex(verses: List<VoiceVerse>) {
     private data class Word(val surah: Int, val ayah: Int, val word: Int, val base: String, val alt: String)
     private val split = Regex("\\s+")
     private val words = verses.flatMap { verse ->
-        verse.text.split(split).filter { LiveRecitation.normalize(it).isNotEmpty() }.mapIndexed { i, raw ->
-            Word(verse.surah, verse.ayah, i, LiveRecitation.normalize(raw), LiveRecitation.expanded(raw))
+        LiveRecitation.quranTokens(verse.text).mapIndexed { i, token ->
+            Word(verse.surah, verse.ayah, i, token.base, token.alt)
         }
     }
     private val starts = buildMap<String, MutableList<Int>> {

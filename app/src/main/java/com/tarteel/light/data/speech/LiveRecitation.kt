@@ -2,6 +2,8 @@ package com.tarteel.light.data.speech
 
 import java.text.Normalizer
 
+data class QuranToken(val display: String, val range: IntRange, val base: String, val alt: String)
+
 enum class Mistake { CHANGED, MISSING }
 data class ReciteWord(val ayah: Int, val display: String, val match: String, val alternate: String) {
     fun matches(heard: String?): Boolean = heard != null && (heard == match || heard == alternate)
@@ -15,9 +17,7 @@ data class ReciteFrame(
 /** Replays each partial from the last final checkpoint, never from a previous partial. */
 class LiveRecitation(verses: Map<Int, String>, fromAyah: Int, fromWord: Int = 0) {
     val words = verses.flatMap { (ayah, text) ->
-        text.split(Regex("\\s+")).mapNotNull { display ->
-            normalize(display).takeIf { it.isNotEmpty() }?.let { ReciteWord(ayah, display, it, expanded(display)) }
-        }
+        quranTokens(text).map { ReciteWord(ayah, it.display, it.base, it.alt) }
     }
     private val entry = words.indexOfFirst { it.ayah >= fromAyah }.coerceAtLeast(0)
     var cursor: Int = entry + fromWord.coerceIn(0, words.drop(entry).takeWhile { it.ayah == fromAyah }.size)
@@ -74,6 +74,26 @@ class LiveRecitation(verses: Map<Int, String>, fromAyah: Int, fromWord: Int = 0)
 
     companion object {
         private val nonArabicLetters = Regex("[^\\u0621-\\u063A\\u0641-\\u064A\\u0671]")
+        private val displayedToken = Regex("\\S+")
+        fun quranTokens(text: String): List<QuranToken> {
+            val matches = displayedToken.findAll(text).toList()
+            val result = ArrayList<QuranToken>(matches.size)
+            var i = 0
+            while (i < matches.size) {
+                val token = matches[i++]
+                val next = matches.getOrNull(i)
+                // The bundled Uthmani source sometimes separates the orthographic
+                // alif of fathatan: preserve its display, but match it as one word.
+                val merge = next != null && normalize(next.value) == "ا" &&
+                    token.value.any { it == '\u08F0' || it == '\u064B' }
+                val end = if (merge) matches[i++].range.last else token.range.last
+                val range = token.range.first..end
+                val raw = text.substring(range.first, end + 1)
+                val base = normalize(raw)
+                if (base.isNotEmpty()) result += QuranToken(raw, range, base, expanded(raw))
+            }
+            return result
+        }
         fun expanded(token: String): String = normalize(token.replace('ٰ', 'ا'))
         fun normalize(token: String): String = Normalizer.normalize(token, Normalizer.Form.NFD)
             .replace(nonArabicLetters, "")

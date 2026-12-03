@@ -137,7 +137,6 @@ fun ReciteScreen(
     }
 }
 
-private val tokenPattern = Regex("\\S+")
 private val followedGreen = Color(0xFF17804F)
 
 @Composable
@@ -145,19 +144,19 @@ private fun MarkedAyah(text: String, number: Int, indices: List<Int>, frame: Rec
     val red = MaterialTheme.colorScheme.error
     val green = if (MaterialTheme.colorScheme.background.luminanceSafe() < 0.3f) Color(0xFF7ADBA1) else followedGreen
     val underline = mutableListOf<IntRange>()
+    val tokens = remember(text) { LiveRecitation.quranTokens(text) }
     val spokenWords = mutableListOf<String>()
     val rendered = buildAnnotatedString {
         // Keep each word and verse marker in the same position when toggling visibility.
         // The accessibility label below exposes only revealed words in memorization mode.
         append(text)
-        var wordIndex = 0
         var previousEnd = 0
-        for (match in tokenPattern.findAll(text)) {
+        for ((wordIndex, match) in tokens.withIndex()) {
             if (hidden && previousEnd < match.range.first) {
                 addStyle(SpanStyle(color = Color.Transparent), previousEnd, match.range.first)
             }
             previousEnd = match.range.last + 1
-            val global = if (LiveRecitation.normalize(match.value).isNotEmpty()) indices.getOrNull(wordIndex++) else null
+            val global = indices.getOrNull(wordIndex)
             val mark = global?.let(frame.marks::get)
             val followed = global != null && global < frame.cursor
             val color = when {
@@ -166,10 +165,11 @@ private fun MarkedAyah(text: String, number: Int, indices: List<Int>, frame: Rec
                 hidden -> Color.Transparent
                 else -> null
             }
-            if (hidden && (mark != null || followed)) spokenWords.add(match.value)
+            if (hidden && (mark != null || followed)) spokenWords.add(match.display)
             if (color != null) addStyle(SpanStyle(color = color), match.range.first, match.range.last + 1)
             if (mark != null && !mark.fixed) underline.add(match.range)
         }
+        if (hidden && previousEnd < text.length) addStyle(SpanStyle(color = Color.Transparent), previousEnd, text.length)
         append("  ﴿$number﴾")
     }
     val semanticModifier = if (hidden) Modifier.clearAndSetSemantics {
