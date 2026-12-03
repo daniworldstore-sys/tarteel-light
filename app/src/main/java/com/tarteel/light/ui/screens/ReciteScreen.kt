@@ -38,7 +38,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -133,44 +134,41 @@ private fun MarkedAyah(text: String, number: Int, indices: List<Int>, frame: Rec
     val red = MaterialTheme.colorScheme.error
     val green = if (MaterialTheme.colorScheme.background.luminanceSafe() < 0.3f) Color(0xFF7ADBA1) else followedGreen
     val underline = mutableListOf<IntRange>()
+    val spokenWords = mutableListOf<String>()
     val rendered = buildAnnotatedString {
-        if (!hidden) {
-            // Display the exact stored Quran text. Normalized forms are never rendered.
-            append(text)
-            var wordIndex = 0
-            tokenPattern.findAll(text).forEach { match ->
-                if (LiveRecitation.normalize(match.value).isNotEmpty()) {
-                    val global = indices.getOrNull(wordIndex++)
-                    val mark = global?.let(frame.marks::get)
-                    val color = if (mark != null) red else if (global != null && global < frame.cursor) green else null
-                    if (color != null) addStyle(SpanStyle(color = color), match.range.first, match.range.last + 1)
-                    if (mark != null && !mark.fixed) underline.add(match.range)
-                }
+        // Keep each word and verse marker in the same position when toggling visibility.
+        // The accessibility label below exposes only revealed words in memorization mode.
+        append(text)
+        var wordIndex = 0
+        var previousEnd = 0
+        for (match in tokenPattern.findAll(text)) {
+            if (hidden && previousEnd < match.range.first) {
+                addStyle(SpanStyle(color = Color.Transparent), previousEnd, match.range.first)
             }
-        } else {
-            var wordIndex = 0
-            tokenPattern.findAll(text).forEach { match ->
-                if (LiveRecitation.normalize(match.value).isNotEmpty()) {
-                    val global = indices.getOrNull(wordIndex++)
-                    if (global != null) {
-                        val mark = frame.marks[global]
-                        if (mark != null || global < frame.cursor) {
-                            val start = length
-                            withStyle(SpanStyle(color = if (mark != null) red else green)) { append(match.value) }
-                            if (mark != null && !mark.fixed) underline.add(start until length)
-                            append(" ")
-                        }
-                    }
-                }
+            previousEnd = match.range.last + 1
+            val global = if (LiveRecitation.normalize(match.value).isNotEmpty()) indices.getOrNull(wordIndex++) else null
+            val mark = global?.let(frame.marks::get)
+            val followed = global != null && global < frame.cursor
+            val color = when {
+                mark != null -> red
+                followed -> green
+                hidden -> Color.Transparent
+                else -> null
             }
+            if (hidden && (mark != null || followed)) spokenWords.add(match.value)
+            if (color != null) addStyle(SpanStyle(color = color), match.range.first, match.range.last + 1)
+            if (mark != null && !mark.fixed) underline.add(match.range)
         }
         append("  ﴿$number﴾")
     }
+    val semanticModifier = if (hidden) Modifier.clearAndSetSemantics {
+        contentDescription = (spokenWords + "آية $number").joinToString(" ")
+    } else Modifier
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
         text = rendered,
         onTextLayout = { layout = it },
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).drawWithContent {
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).then(semanticModifier).drawWithContent {
             drawContent()
             val result = layout ?: return@drawWithContent
             if (result.layoutInput.text != rendered) return@drawWithContent

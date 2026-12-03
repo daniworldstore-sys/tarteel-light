@@ -8,5 +8,8 @@
 - عرض النص العثماني يحتفظ بنص الأصول؛ التطبيع يُستخدم للمطابقة فقط. انظر `app/src/main/assets/SOURCE.md`.
 - مرجع سلوك الشاشة: [إخفاء الآيات](https://support.tarteel.ai/en/articles/12414416-hide-ayahs)، [تعليم الأخطاء](https://support.tarteel.ai/en/articles/12414419-how-to-activate-mistake-detection).
 
+## التثبيت التجريبي
+نسخة debug لها معرّف مستقل (`com.tarteel.light.recitelive`) حتى تتثبت بجانب النسخة السابقة دون إزالتها أو تغيير بياناتها.
+
 ## التحقق
 `./gradlew testDebugUnitTest assembleDebug` مع JDK 17 وAndroid SDK 34. يلزم اختبار هاتف مستقل للتحقق من الإذن، إشارة الميكروفون، توقيت تحديث الكلمات، التوقف والاستئناف بين الآيات، وعدم بقاء الميكروفون مفتوحًا بعد مغادرة الشاشة.

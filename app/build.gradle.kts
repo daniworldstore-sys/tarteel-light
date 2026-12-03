@@ -14,6 +14,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+        manifestPlaceholders["appDisplayName"] = "@string/app_name"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -27,6 +28,10 @@ android {
             )
         }
         debug {
+            applicationIdSuffix = ".recitelive"
+            versionNameSuffix = "-recite-live"
+            resValue("string", "live_debug_label", "ترتيل خفيف - تسميع تجريبي")
+            manifestPlaceholders["appDisplayName"] = "@string/live_debug_label"
             isMinifyEnabled = false
         }
     }
