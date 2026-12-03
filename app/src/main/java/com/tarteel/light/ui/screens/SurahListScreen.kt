@@ -23,11 +23,9 @@ import com.tarteel.light.data.QuranRepository
 import com.tarteel.light.ui.MainViewModel
 
 @Composable
-fun SurahListScreen(repo: QuranRepository, vm: MainViewModel, onOpenSurah: (Int) -> Unit) {
+fun SurahListScreen(repo: QuranRepository, vm: MainViewModel, onOpenSurah: (Int, Int) -> Unit) {
     var query by remember { mutableStateOf("") }
     val settings by vm.settings.collectAsState()
-    val progress by vm.progress.collectAsState()
-    val memorized = progress.count { it.memorized }
     val all = repo.allSurahs()
     val list = if (query.isBlank()) all else all.filter {
         it.name.contains(query) || it.englishName.contains(query, ignoreCase = true) ||
@@ -38,13 +36,12 @@ fun SurahListScreen(repo: QuranRepository, vm: MainViewModel, onOpenSurah: (Int)
             Card(Modifier.fillMaxWidth().padding(12.dp)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("السلام عليكم 👋", fontSize = 18.sp)
-                    Text("سور محفوظة: $memorized من 114  •  هدفك اليومي: ${settings.dailyGoalAyahs} آيات")
                     if (settings.lastSurah != 1 || settings.lastAyah != 1) {
                         Text(
                             "متابعة من: سورة ${repo.surah(settings.lastSurah)?.name} — آية ${settings.lastAyah}",
                             modifier = Modifier
                                 .padding(top = 8.dp)
-                                .clickable { onOpenSurah(settings.lastSurah) }
+                                .clickable { onOpenSurah(settings.lastSurah, settings.lastAyah) }
                         )
                     }
                 }
@@ -57,14 +54,13 @@ fun SurahListScreen(repo: QuranRepository, vm: MainViewModel, onOpenSurah: (Int)
         }
         items(list, key = { it.number }) { s ->
             Row(
-                Modifier.fillMaxWidth().clickable { onOpenSurah(s.number) }.padding(16.dp)
+                Modifier.fillMaxWidth().clickable { onOpenSurah(s.number, 1) }.padding(16.dp)
             ) {
                 Text("${s.number}. ", fontSize = 18.sp)
                 Column(Modifier.weight(1f)) {
                     Text(s.name, fontSize = 20.sp)
                     Text("${s.typeArabic} • ${s.ayahCount} آيات • صفحة ${s.startPage}")
                 }
-                if (progress.any { it.surahNumber == s.number && it.memorized }) Text("✓ محفوظة")
             }
         }
     }

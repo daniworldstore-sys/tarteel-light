@@ -3,7 +3,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, recite-live]
   workflow_dispatch:
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace
 
       - name: Upload the APK
         uses: actions/upload-artifact@v4
